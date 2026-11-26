@@ -43,9 +43,10 @@ Es erscheint ein Menü:
 
 ```
   1) Übersetzung installieren
-  2) Übersetzung deinstallieren
-  3) Sicherung (Panel-Verzeichnis + Datenbank) wiederherstellen
-  4) Nur prüfen, ob die Übersetzung installiert werden kann
+  2) Übersetzung aktualisieren
+  3) Übersetzung deinstallieren
+  4) Sicherung (Panel-Verzeichnis + Datenbank) wiederherstellen
+  5) Nur prüfen, ob die Übersetzung installiert werden kann
   0) Abbrechen
 ```
 
@@ -82,6 +83,7 @@ Statt des Menüs kannst du die Aktion auch direkt als Option angeben:
 | Option | Bedeutung |
 |---|---|
 | `-i` | Übersetzung installieren (fragt nach der Sicherung) |
+| `-a` | Übersetzung aktualisieren (neue Übersetzungen einspielen, gleiche Panel-Version) |
 | `-u` | Übersetzung deinstallieren |
 | `-r` | Vollständige Sicherung wiederherstellen |
 | `-c` | Nur prüfen, ob die Übersetzung installiert werden kann – nichts verändern |
@@ -132,7 +134,7 @@ Die Sicherung wird in einem eigenen Ordner gespeichert, z. B.:
 
 Der Ordner ist nur für root lesbar, denn er enthält die `.env` mit deinen Zugangsdaten. Schlägt die Sicherung fehl, bricht der Installer ab, ohne etwas zu verändern.
 
-**Wiederherstellen**, falls etwas schiefgeht – Menüpunkt **3** oder:
+**Wiederherstellen**, falls etwas schiefgeht – Menüpunkt **4** oder:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/DasEric/GermanDactyl-V2/main/install.sh | sudo bash -s -- -r
@@ -151,9 +153,21 @@ Der Installer zeigt alle vorhandenen Sicherungen an, du wählst eine aus und bes
 
 Alte Sicherungen löschst du bei Bedarf einfach selbst aus `/var/backups/germandactyl/`.
 
+## Übersetzung aktualisieren
+
+Gibt es neue oder verbesserte Übersetzungen für deine Panel-Version, spielst du sie mit Menüpunkt **2** ein oder:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/DasEric/GermanDactyl-V2/main/install.sh | sudo bash -s -- -a
+```
+
+Der Installer prüft zuerst, ob überhaupt eine neuere Übersetzung vorliegt – wenn nicht, wird nichts verändert. Andernfalls baut er die neue Oberfläche wieder in einem separaten Ordner, tauscht dann die alte gegen die neue Übersetzung aus und behält deine Spracheinstellungen bei. Schlägt dabei etwas fehl, wird automatisch der vorherige Stand der Übersetzung wiederhergestellt.
+
+> **Wichtig:** „Aktualisieren“ ist nur für neue Übersetzungen bei **gleicher** Panel-Version gedacht. Hast du das Panel selbst aktualisiert (neue Pterodactyl-Version), installiere GermanDactyl neu (Menüpunkt **1**) – siehe [Panel aktualisieren](#panel-aktualisieren). Der Installer erkennt das auch selbst und bricht die Aktualisierung dann ab.
+
 ## Deinstallation
 
-Menüpunkt **2** oder:
+Menüpunkt **3** oder:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/DasEric/GermanDactyl-V2/main/install.sh | sudo bash -s -- -u
@@ -166,7 +180,7 @@ Dabei werden die originalen Panel-Dateien und die Weboberfläche aus der Sicheru
 Wenn eine neue Pterodactyl-Version erscheint:
 
 1. Aktualisiere dein Panel wie in der Pterodactyl-Dokumentation beschrieben. Das Update ersetzt die Panel-Dateien und entfernt damit auch die Übersetzung.
-2. Starte den Installer erneut. Wird die neue Version unterstützt, installiert er die passende Übersetzung. Wird sie noch nicht unterstützt, läuft dein Panel weiter auf Englisch, bis eine neue GermanDactyl-Version erscheint.
+2. Starte den Installer erneut und wähle **Installieren** (Menüpunkt 1, nicht „Aktualisieren“). Wird die neue Version unterstützt, installiert er die passende Übersetzung. Wird sie noch nicht unterstützt, läuft dein Panel weiter auf Englisch, bis eine neue GermanDactyl-Version erscheint.
 
 Vor einem Panel-Update musst du GermanDactyl nicht deinstallieren.
 
@@ -180,7 +194,7 @@ Vor einem Panel-Update musst du GermanDactyl nicht deinstallieren.
 | `Es läuft bereits eine andere GermanDactyl-Installation` | Warte, bis der andere Durchlauf beendet ist. |
 | `mysqldump bzw. mariadb-dump wurde nicht gefunden` | Installiere den Datenbank-Client (`apt install mariadb-client` bzw. `mysql-client`) oder installiere ohne Sicherung. |
 | `Die Sicherung ist fehlgeschlagen` | Meist zu wenig Speicherplatz oder fehlende Datenbankrechte. Details stehen in `storage/germandactyl/install.log`. Es wurde nichts installiert. |
-| Nach dem Installieren funktioniert etwas nicht | Erst deinstallieren (Menüpunkt 2). Hilft das nicht, die vollständige Sicherung wiederherstellen (Menüpunkt 3). |
+| Nach dem Installieren funktioniert etwas nicht | Erst deinstallieren (Menüpunkt 3). Hilft das nicht, die vollständige Sicherung wiederherstellen (Menüpunkt 4). |
 | Das Panel ist immer noch englisch | Lade die Seite mit `Strg` + `F5` neu. Prüfe, ob in deinem Konto unter **Konto** Deutsch als Sprache eingestellt ist. |
 
 ## Was übersetzt wird – und was nicht

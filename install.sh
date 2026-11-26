@@ -3,9 +3,10 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/DasEric/GermanDactyl-V2/main/install.sh | sudo bash -s --
 #
-# Ohne Option erscheint ein Auswahlmenü (Installieren, Deinstallieren, Sicherung wiederherstellen,
-# Nur prüfen). Optionen für den Aufruf ohne Menü:
+# Ohne Option erscheint ein Auswahlmenü (Installieren, Aktualisieren, Deinstallieren, Sicherung
+# wiederherstellen, Nur prüfen). Optionen für den Aufruf ohne Menü:
 #   -i          Installieren (fragt nach einer Sicherung von Panel-Verzeichnis und Datenbank)
+#   -a          Aktualisieren (neue Übersetzungen einspielen, gleiche Panel-Version)
 #   -u          Deinstallieren (Originaldateien und Sprache wiederherstellen)
 #   -r          Sicherung von Panel-Verzeichnis und Datenbank wiederherstellen
 #   -c          Nur prüfen, nichts ändern
@@ -39,6 +40,13 @@ FULL_BACKUP=
 LOG=
 CHANGED=()
 ADDED=()
+BUILT=()
+UPDATE_TRANSACTION=0
+UPDATE_ARCHIVE=
+PATCH_SUM=
+# Dateien in storage/germandactyl, die den Installationsstand beschreiben (ohne Sprach-Sicherung).
+STATE_FILES=(installed patch.sha256 backup.tar.gz backup.sha256 original.sha256 backup-files.list
+    added-files.list added-directories.list changed-files.list)
 
 if [[ -t 1 ]]; then
     C_RED=$'\e[31m' C_GREEN=$'\e[32m' C_YELLOW=$'\e[33m' C_BLUE=$'\e[34m' C_BOLD=$'\e[1m' C_RESET=$'\e[0m'
@@ -60,6 +68,8 @@ Aufruf (zeigt ein Auswahlmenü):
 
 Optionen für den Aufruf ohne Menü:
   -i          Installieren (fragt, ob Panel-Verzeichnis und Datenbank gesichert werden sollen)
+  -a          Aktualisieren: neue Übersetzungen einspielen (nur bei unveränderter Panel-Version;
+              nach einem Panel-Update stattdessen mit -i neu installieren)
   -u          Deinstallieren: Originaldateien und vorherige Sprache wiederherstellen
   -r          Eine Sicherung von Panel-Verzeichnis und Datenbank wiederherstellen
   -c          Nur prüfen, ob die Übersetzung installiert werden kann
@@ -73,10 +83,11 @@ Unterstützte Panel-Versionen: ${SUPPORTED_VERSIONS[*]}
 HELP
 }
 
-while getopts ':d:iurcyh' option; do
+while getopts ':d:iaurcyh' option; do
     case "$option" in
         d) PANEL=$OPTARG ;;
         i) ACTION=install ;;
+        a) ACTION=update ;;
         u) ACTION=uninstall ;;
         r) ACTION=restore ;;
         c) ACTION=check ;;
@@ -118,19 +129,21 @@ choose_action() {
     [[ -r /dev/tty ]] || die 'Keine Eingabe möglich. Bitte eine Option angeben (z. B. -i zum Installieren, -h für Hilfe).'
     printf '\n%sGermanDactyl V2%s – deutsche Übersetzung für Pterodactyl Panel v2\n\n' "$C_BOLD" "$C_RESET"
     printf '  1) Übersetzung installieren\n'
-    printf '  2) Übersetzung deinstallieren\n'
-    printf '  3) Sicherung (Panel-Verzeichnis + Datenbank) wiederherstellen\n'
-    printf '  4) Nur prüfen, ob die Übersetzung installiert werden kann\n'
+    printf '  2) Übersetzung aktualisieren\n'
+    printf '  3) Übersetzung deinstallieren\n'
+    printf '  4) Sicherung (Panel-Verzeichnis + Datenbank) wiederherstellen\n'
+    printf '  5) Nur prüfen, ob die Übersetzung installiert werden kann\n'
     printf '  0) Abbrechen\n\n'
     while :; do
         read -r -p 'Auswahl: ' choice < /dev/tty || die 'Abgebrochen.'
         case "$choice" in
             1) ACTION=install; return ;;
-            2) ACTION=uninstall; return ;;
-            3) ACTION=restore; return ;;
-            4) ACTION=check; return ;;
+            2) ACTION=update; return ;;
+            3) ACTION=uninstall; return ;;
+            4) ACTION=restore; return ;;
+            5) ACTION=check; return ;;
             0) info 'Abgebrochen. Es wurde nichts verändert.'; exit 0 ;;
-            *) warn 'Bitte 0, 1, 2, 3 oder 4 eingeben.' ;;
+            *) warn 'Bitte 0, 1, 2, 3, 4 oder 5 eingeben.' ;;
         esac
     done
 }
@@ -483,10 +496,65 @@ restore_files() {
     sha256sum --check --status "$STATE/original.sha256" || return 1
 }
 
+# Legt vor einer Aktualisierung eine Sicherung des aktuellen (übersetzten) Stands aller Dateien an,
+# die dabei angefasst werden. Schlägt die Aktualisierung fehl, wird genau dieser Stand zurückgelegt.
+prepare_update_rollback() {
+    local file
+    : > "$STATE/update-rollback.list"
+    : > "$STATE/update-created.list"
+    while IFS= read -r file; do
+        [[ -n "$file" ]] || continue
+        validate_path "$file"
+        if [[ -f "$file" ]]; then
+            printf '%s\n' "$file" >> "$STATE/update-rollback.list"
+        else
+            printf '%s\n' "$file" >> "$STATE/update-created.list"
+        fi
+    done < <({
+        cat -- "$STATE/backup-files.list" "$STATE/added-files.list" 2>/dev/null || true
+        printf '%s\n' "${CHANGED[@]}" "${ADDED[@]}" "${BUILT[@]}"
+    } | LC_ALL=C sort -u)
+    tar -czpf "$STATE/update-rollback.tar.gz" -T "$STATE/update-rollback.list" \
+        || die 'Der aktuelle Stand konnte nicht gesichert werden. Es wurde nichts verändert.'
+    (cd "$STATE" && sha256sum update-rollback.tar.gz > update-rollback.sha256)
+}
+
+remove_update_rollback() {
+    rm -f -- "${STATE:?}/update-rollback.tar.gz" "${STATE:?}/update-rollback.sha256" \
+        "${STATE:?}/update-rollback.list" "${STATE:?}/update-created.list"
+}
+
+rollback_update() {
+    local file name
+    (cd "$STATE" && sha256sum --check --status update-rollback.sha256) || return 1
+    while IFS= read -r file; do
+        [[ -n "$file" ]] || continue
+        rm -f -- "${PANEL:?}/$file" || return 1
+    done < "$STATE/update-created.list"
+    tar -xzpf "$STATE/update-rollback.tar.gz" -C "$PANEL" || return 1
+    if [[ -n "$UPDATE_ARCHIVE" && -d "$UPDATE_ARCHIVE" ]]; then
+        for name in "${STATE_FILES[@]}"; do rm -f -- "${STATE:?}/$name"; done
+        cp -a -- "$UPDATE_ARCHIVE/." "$STATE/" || return 1
+        rm -rf -- "${UPDATE_ARCHIVE:?}"
+    fi
+    remove_update_rollback
+}
+
 finish() {
     local status=$?
     trap - EXIT INT TERM
-    if ((TRANSACTION)); then
+    if ((UPDATE_TRANSACTION)); then
+        warn 'Aktualisierung abgebrochen – der vorherige Stand der Übersetzung wird wiederhergestellt.'
+        if rollback_update; then
+            clear_caches || true
+            fix_ownership
+            ok 'Vorheriger Stand der Übersetzung wiederhergestellt. Es wurde nichts dauerhaft verändert.'
+        else
+            warn "Wiederherstellung fehlgeschlagen. Sicherung: $STATE/update-rollback.tar.gz – das Panel bleibt im Wartungsmodus."
+            status=1
+            OUR_MAINTENANCE=0
+        fi
+    elif ((TRANSACTION)); then
         warn 'Vorgang abgebrochen – die Originaldateien werden wiederhergestellt.'
         if restore_files; then
             if ((LOCALE_CHANGED)); then restore_locale || warn 'Die vorherige Sprache konnte nicht wiederhergestellt werden.'; fi
@@ -535,10 +603,24 @@ if [[ "$ACTION" == uninstall ]]; then
     clear_caches || warn 'Der Cache konnte nicht vollständig geleert werden.'
     mapfile -t CHANGED < "$STATE/changed-files.list"
     fix_ownership
-    rm -f -- "$STATE/installed"
+    rm -f -- "$STATE/installed" "$STATE/patch.sha256"
     mv -- "$STATE/backup.tar.gz" "$STATE/backup-$(date +%Y%m%d-%H%M%S).tar.gz"
     ok 'GermanDactyl wurde deinstalliert. Das Panel ist wieder im Originalzustand.'
     exit 0
+fi
+
+# ---------------------------------------------------------------- Aktualisieren: Vorprüfung
+
+if [[ "$ACTION" == update ]]; then
+    [[ -f "$STATE/installed" ]] \
+        || die 'GermanDactyl ist in diesem Panel nicht installiert. Bitte zuerst installieren (Menüpunkt 1 bzw. Option -i).'
+    installed=$(cat "$STATE/installed")
+    [[ "$installed" == "$VERSION" ]] \
+        || die "GermanDactyl wurde für Panel $installed installiert, das Panel ist jetzt $VERSION. Nach einem Panel-Update bitte GermanDactyl neu installieren (Menüpunkt 1 bzw. Option -i), nicht aktualisieren."
+    [[ -f "$STATE/backup.tar.gz" && -f "$STATE/backup.sha256" && -f "$STATE/added-files.list" && -f "$STATE/original.sha256" ]] \
+        || die "Die Sicherung der Originaldateien in $STATE fehlt. Eine Aktualisierung ist so nicht möglich."
+    (cd "$STATE" && sha256sum --check --status backup.sha256) \
+        || die 'Die Sicherung der Originaldateien ist beschädigt. Es wurde nichts verändert.'
 fi
 
 # ---------------------------------------------------------------- Version prüfen
@@ -553,10 +635,11 @@ if ((!supported)); then
 fi
 ok "Panel-Version $VERSION wird unterstützt."
 
-if [[ -f "$STATE/installed" ]]; then
+if [[ "$ACTION" != update && -f "$STATE/installed" ]]; then
     installed=$(cat "$STATE/installed")
     if [[ "$installed" == "$VERSION" ]]; then
         ok "GermanDactyl ist für $VERSION bereits installiert. Es wurde nichts verändert."
+        info 'Neue Übersetzungen einspielen: Menüpunkt 2 bzw. Option -a.'
         exit 0
     fi
     # Ein Panel-Update hat die übersetzten Dateien überschrieben; der alte Stand ist hinfällig.
@@ -592,20 +675,33 @@ PATCH="$TMP/$PATCH_NAME"
 (cd "$TMP" && awk -v name="$PATCH_NAME" '{ file = $2; sub(/^\*/, "", file) } file == name { print $1 "  " file }' SHA256SUMS | sha256sum --check --status) \
     || die 'Die Prüfsumme des Patches stimmt nicht. Es wurde nichts verändert.'
 ok 'Patch geladen und Prüfsumme bestätigt.'
+PATCH_SUM=$(sha256sum -- "$PATCH" | cut -d' ' -f1)
 
 mapfile -t CHANGED < <(git apply --numstat "$PATCH" | cut -f3)
 mapfile -t ADDED < <(git apply --summary "$PATCH" | sed -nE 's/^ create mode [0-7]+ (.*)$/\1/p')
 ((${#CHANGED[@]} > 0)) || die 'Der Patch enthält keine Dateien.'
 for file in "${CHANGED[@]}"; do validate_path "$file"; done
 
-if git apply --reverse --check "$PATCH" 2>/dev/null; then
-    ok 'Die Übersetzung ist in diesem Panel bereits vorhanden. Es wurde nichts verändert.'
-    exit 0
+if [[ "$ACTION" == update ]]; then
+    # Muss überhaupt aktualisiert werden? Gleicher Patch wie installiert, oder die Panel-Dateien
+    # entsprechen bereits genau dem neuen Patch (Installationen ohne gespeicherte Prüfsumme).
+    if [[ -f "$STATE/patch.sha256" && "$(cat "$STATE/patch.sha256")" == "$PATCH_SUM" ]] \
+        || git apply --reverse --check "$PATCH" 2>/dev/null; then
+        printf '%s\n' "$PATCH_SUM" > "$STATE/patch.sha256"
+        ok 'Die Übersetzung ist bereits auf dem neuesten Stand. Eine Aktualisierung ist nicht nötig.'
+        exit 0
+    fi
+    ok 'Eine neuere Übersetzung ist verfügbar.'
+else
+    if git apply --reverse --check "$PATCH" 2>/dev/null; then
+        ok 'Die Übersetzung ist in diesem Panel bereits vorhanden. Es wurde nichts verändert.'
+        exit 0
+    fi
+    if ! git apply --check "$PATCH" 2>> "$LOG"; then
+        die 'Der Patch passt nicht zu den Panel-Dateien. Wurden Dateien des Panels verändert (z. B. durch Addons oder Themes)? Es wurde nichts verändert.'
+    fi
+    ok "Patch passt zum Panel ($((${#CHANGED[@]})) Dateien, davon ${#ADDED[@]} neu)."
 fi
-if ! git apply --check "$PATCH" 2>> "$LOG"; then
-    die 'Der Patch passt nicht zu den Panel-Dateien. Wurden Dateien des Panels verändert (z. B. durch Addons oder Themes)? Es wurde nichts verändert.'
-fi
-ok "Patch passt zum Panel ($((${#CHANGED[@]})) Dateien, davon ${#ADDED[@]} neu)."
 
 # ---------------------------------------------------------------- Build-Voraussetzungen
 
@@ -640,16 +736,30 @@ if [[ "$ACTION" == check ]]; then
     exit 0
 fi
 
+if [[ "$ACTION" == update ]]; then
+    printf '\n'
+    warn "${C_BOLD}Wichtig:${C_RESET} \"Aktualisieren\" spielt nur neue Übersetzungen für die gleiche Panel-Version ein."
+    warn 'Wurde das Panel selbst aktualisiert (neue Pterodactyl-Version), bitte NICHT aktualisieren,'
+    warn 'sondern GermanDactyl neu installieren (Menüpunkt 1 bzw. Option -i).'
+    ask "Das Panel ist seit der Installation von GermanDactyl unverändert (Version $VERSION). Fortfahren?" \
+        || { info 'Abgebrochen. Es wurde nichts verändert.'; exit 0; }
+fi
+
 WANT_BACKUP=0
 printf '\n'
 info 'Optional kann vorher eine vollständige Sicherung angelegt werden: das ganze Panel-Verzeichnis'
 info "und die Panel-Datenbank, gespeichert in $BACKUP_ROOT. Sie lässt sich später mit"
-info 'diesem Skript (Menüpunkt 3 bzw. Option -r) wiederherstellen, falls etwas schiefgeht.'
+info 'diesem Skript (Menüpunkt 4 bzw. Option -r) wiederherstellen, falls etwas schiefgeht.'
 ask_default_yes 'Vollständige Sicherung von Panel-Verzeichnis und Datenbank anlegen?' && WANT_BACKUP=1
 
-info "GermanDactyl wird jetzt für Panel $VERSION installiert."
-info 'Das Panel geht dabei kurz in den Wartungsmodus.'
-countdown
+if [[ "$ACTION" == update ]]; then
+    info "Die Übersetzung für Panel $VERSION wird jetzt aktualisiert."
+    info 'Das Panel geht dabei kurz in den Wartungsmodus.'
+else
+    info "GermanDactyl wird jetzt für Panel $VERSION installiert."
+    info 'Das Panel geht dabei kurz in den Wartungsmodus.'
+    countdown
+fi
 
 if ((WANT_BACKUP)); then
     create_full_backup || die 'Die Sicherung ist fehlgeschlagen. Es wurde nichts installiert und nichts verändert.'
@@ -661,6 +771,19 @@ info 'Baue die deutsche Oberfläche (das dauert einige Minuten) …'
 STAGE=$(mktemp -d "$STATE/stage.XXXXXXXX")
 tar --exclude='./.git' --exclude='./node_modules' --exclude='./vendor' --exclude='./storage' \
     --exclude='./.env' --exclude='./public/assets' -cf - . | tar -xf - -C "$STAGE"
+if [[ "$ACTION" == update ]]; then
+    # Im Build-Ordner die Originaldateien wiederherstellen, dann den neuen Patch darauf anwenden.
+    while IFS= read -r file; do
+        [[ -n "$file" && "$file" != public/assets/* ]] || continue
+        validate_path "$file"
+        rm -f -- "${STAGE:?}/$file"
+    done < "$STATE/added-files.list"
+    tar -xzpf "$STATE/backup.tar.gz" -C "$STAGE" --exclude='public/assets/*' 2>> "$LOG" \
+        || die 'Die Originaldateien konnten nicht gelesen werden. Es wurde nichts verändert.'
+    (cd "$STAGE" && GIT_CEILING_DIRECTORIES="$STATE" git apply --check "$PATCH") 2>> "$LOG" \
+        || die 'Die neue Übersetzung passt nicht zu den Original-Dateien des Panels. Es wurde nichts verändert.'
+    ok "Neuer Patch passt zum Panel ($((${#CHANGED[@]})) Dateien, davon ${#ADDED[@]} neu)."
+fi
 (
     cd "$STAGE"
     export GIT_CEILING_DIRECTORIES="$STATE"
@@ -670,15 +793,17 @@ tar --exclude='./.git' --exclude='./node_modules' --exclude='./vendor' --exclude
     test -s public/assets/manifest.json
 ) >> "$LOG" 2>&1 || die 'Das Bauen der Oberfläche ist fehlgeschlagen. Das Panel wurde nicht verändert.'
 ok 'Oberfläche erfolgreich gebaut.'
-
-# ---------------------------------------------------------------- Sichern
-
-info 'Sichere die Originaldateien …'
-git apply --check "$PATCH" 2>> "$LOG" || die 'Die Panel-Dateien haben sich während des Builds geändert. Es wurde nichts verändert.'
-: > "$STATE/backup-files.list"
 # Der neue Build (Vite leert public/assets nicht) überschreibt oder ergänzt nur einzelne Dateien.
 # Extension-Dateien unter public/assets/extensions werden nie angefasst.
 mapfile -t BUILT < <(cd "$STAGE" && find public/assets -type f | LC_ALL=C sort)
+
+# ---------------------------------------------------------------- Sichern
+
+backup_originals() {
+local file directory
+info 'Sichere die Originaldateien …'
+git apply --check "$PATCH" 2>> "$LOG" || die 'Die Panel-Dateien haben sich während des Builds geändert. Es wurde nichts verändert.'
+: > "$STATE/backup-files.list"
 : > "$STATE/added-files.list"
 for file in "${ADDED[@]}"; do printf '%s\n' "$file" >> "$STATE/added-files.list"; done
 for file in "${CHANGED[@]}" "${BUILT[@]}"; do
@@ -704,19 +829,57 @@ while IFS= read -r file; do
 done < "$STATE/added-files.list"
 LC_ALL=C sort -ru "$STATE/added-directories.list" -o "$STATE/added-directories.list"
 ok "Sicherung erstellt: $STATE/backup.tar.gz"
+}
 
 # ---------------------------------------------------------------- Installieren
 
+# $1 = 1: zusätzlich die Panel-Sprache auf Deutsch stellen (nur bei der Erstinstallation).
+apply_translation() {
+    git apply "$PATCH"
+    mkdir -p public/assets
+    cp -a "$STAGE/public/assets/." public/assets/
+    if (($1)); then
+        LOCALE_CHANGED=1
+        set_german_locale || warn 'Die Sprache konnte nicht automatisch umgestellt werden. Du kannst sie unter Administration → Einstellungen ändern.'
+    fi
+    clear_caches
+    fix_ownership
+    printf '%s\n' "$VERSION" > "$STATE/installed"
+    printf '%s\n' "$PATCH_SUM" > "$STATE/patch.sha256"
+}
+
+if [[ "$ACTION" == update ]]; then
+    info 'Sichere den aktuellen Stand der Übersetzung …'
+    prepare_update_rollback
+    enter_maintenance
+    UPDATE_TRANSACTION=1
+    info 'Entferne die alte Übersetzung …'
+    restore_files || die 'Die alte Übersetzung konnte nicht entfernt werden.'
+    archive="$STATE/old-update-$(date +%Y%m%d-%H%M%S)"
+    mkdir -m 700 -- "$archive"
+    for name in "${STATE_FILES[@]}"; do
+        if [[ -f "$STATE/$name" ]]; then cp -a -- "$STATE/$name" "$archive/"; fi
+    done
+    UPDATE_ARCHIVE=$archive
+    backup_originals
+    info 'Spiele die neue Übersetzung ein …'
+    apply_translation 0
+    UPDATE_TRANSACTION=0
+    rm -rf -- "${UPDATE_ARCHIVE:?}"
+    remove_update_rollback
+    if ((OUR_MAINTENANCE)); then php artisan up --no-interaction >> "$LOG" 2>&1; OUR_MAINTENANCE=0; fi
+
+    printf '\n'
+    ok "${C_BOLD}GermanDactyl wurde erfolgreich aktualisiert.${C_RESET}"
+    info 'Lade das Panel im Browser neu (ggf. mit Strg+F5).'
+    if [[ -n "$FULL_BACKUP" ]]; then info "Vollständige Sicherung: $FULL_BACKUP (wiederherstellen mit Option -r)"; fi
+    exit 0
+fi
+
+backup_originals
 enter_maintenance
 TRANSACTION=1
-git apply "$PATCH"
-mkdir -p public/assets
-cp -a "$STAGE/public/assets/." public/assets/
-LOCALE_CHANGED=1
-set_german_locale || warn 'Die Sprache konnte nicht automatisch umgestellt werden. Du kannst sie unter Administration → Einstellungen ändern.'
-clear_caches
-fix_ownership
-printf '%s\n' "$VERSION" > "$STATE/installed"
+apply_translation 1
 TRANSACTION=0
 if ((OUR_MAINTENANCE)); then php artisan up --no-interaction >> "$LOG" 2>&1; OUR_MAINTENANCE=0; fi
 
@@ -724,4 +887,5 @@ printf '\n'
 ok "${C_BOLD}GermanDactyl wurde erfolgreich installiert.${C_RESET}"
 info 'Lade das Panel im Browser neu (ggf. mit Strg+F5).'
 [[ -n "$FULL_BACKUP" ]] && info "Vollständige Sicherung: $FULL_BACKUP (wiederherstellen mit Option -r)"
+info "Aktualisieren:  curl -fsSL $RAW/install.sh | sudo bash -s -- -a"
 info "Deinstallieren: curl -fsSL $RAW/install.sh | sudo bash -s -- -u"

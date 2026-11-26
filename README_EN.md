@@ -43,9 +43,10 @@ A menu appears (in German):
 
 ```
   1) Übersetzung installieren          – install the translation
-  2) Übersetzung deinstallieren        – uninstall the translation
-  3) Sicherung … wiederherstellen      – restore a full backup
-  4) Nur prüfen …                      – only check, change nothing
+  2) Übersetzung aktualisieren         – update the translation
+  3) Übersetzung deinstallieren        – uninstall the translation
+  4) Sicherung … wiederherstellen      – restore a full backup
+  5) Nur prüfen …                      – only check, change nothing
   0) Abbrechen                         – cancel
 ```
 
@@ -82,6 +83,7 @@ Instead of using the menu you can pass the action as an option:
 | Option | Meaning |
 |---|---|
 | `-i` | Install the translation (asks about the backup) |
+| `-a` | Update the translation (install new translations, same panel version) |
 | `-u` | Uninstall the translation |
 | `-r` | Restore a full backup |
 | `-c` | Only check whether the translation can be installed; change nothing |
@@ -132,7 +134,7 @@ Each backup gets its own folder, for example:
 
 The folder is readable by root only, because it contains your `.env` with credentials. If the backup fails, the installer stops without changing anything.
 
-**To restore** if something goes wrong – menu item **3** or:
+**To restore** if something goes wrong – menu item **4** or:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/DasEric/GermanDactyl-V2/main/install.sh | sudo bash -s -- -r
@@ -144,9 +146,21 @@ The installer lists all backups; you pick one and confirm. It then verifies the 
 
 Delete old backups yourself from `/var/backups/germandactyl/` when you no longer need them.
 
+## Updating the translation
+
+When new or improved translations are available for your panel version, install them with menu item **2** or:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/DasEric/GermanDactyl-V2/main/install.sh | sudo bash -s -- -a
+```
+
+The installer first checks whether a newer translation exists at all – if not, nothing is changed. Otherwise it builds the new interface in a separate folder again, swaps the old translation for the new one and keeps your language settings. If anything fails, the previous translation is restored automatically.
+
+> **Important:** "Update" is only meant for new translations on the **same** panel version. If you updated the panel itself (new Pterodactyl version), install GermanDactyl again (menu item **1**) – see [Updating your panel](#updating-your-panel). The installer also detects this and stops the update.
+
 ## Uninstall
 
-Menu item **2** or:
+Menu item **3** or:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/DasEric/GermanDactyl-V2/main/install.sh | sudo bash -s -- -u
@@ -159,7 +173,7 @@ This restores the original panel files and web interface from the backup and set
 When a new Pterodactyl version comes out:
 
 1. Update your panel as described in the Pterodactyl documentation. The update replaces the panel files, which also removes the translation.
-2. Run the installer again. If the new version is supported, it installs the matching translation. If it is not supported yet, the panel keeps working in English until a new GermanDactyl version is released.
+2. Run the installer again and choose **install** (menu item 1, not "update"). If the new version is supported, it installs the matching translation. If it is not supported yet, the panel keeps working in English until a new GermanDactyl version is released.
 
 You do not need to uninstall before updating the panel.
 
@@ -173,7 +187,7 @@ You do not need to uninstall before updating the panel.
 | `Es läuft bereits eine andere GermanDactyl-Installation` | Wait until the other run has finished. |
 | `mysqldump bzw. mariadb-dump wurde nicht gefunden` | Install the database client (`apt install mariadb-client` or `mysql-client`) or install without a backup. |
 | `Die Sicherung ist fehlgeschlagen` | Usually not enough disk space or missing database privileges. See `storage/germandactyl/install.log`. Nothing was installed. |
-| Something is broken after installing | Uninstall first (menu item 2). If that does not help, restore the full backup (menu item 3). |
+| Something is broken after installing | Uninstall first (menu item 3). If that does not help, restore the full backup (menu item 4). |
 | The panel still shows English | Reload with `Ctrl` + `F5`. Check that your own account language is set to German under **Account**. |
 
 ## What is translated – and what is not
