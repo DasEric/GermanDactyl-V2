@@ -3,11 +3,14 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/DasEric/GermanDactyl-V2/main/install.sh | sudo bash -s --
 #
-# Optionen:
-#   -d <pfad>   Panel-Verzeichnis (Standard: /var/www/pterodactyl)
-#   -u          GermanDactyl deinstallieren (Originaldateien und Sprache wiederherstellen)
+# Ohne Option erscheint ein Auswahlmenü (Installieren, Deinstallieren, Sicherung wiederherstellen,
+# Nur prüfen). Optionen für den Aufruf ohne Menü:
+#   -i          Installieren (fragt nach einer Sicherung von Panel-Verzeichnis und Datenbank)
+#   -u          Deinstallieren (Originaldateien und Sprache wiederherstellen)
+#   -r          Sicherung von Panel-Verzeichnis und Datenbank wiederherstellen
 #   -c          Nur prüfen, nichts ändern
-#   -y          Keine Rückfragen und kein Countdown
+#   -d <pfad>   Panel-Verzeichnis (Standard: /var/www/pterodactyl)
+#   -y          Keine Rückfragen und kein Countdown (Sicherung wird angelegt)
 #   -h          Hilfe anzeigen
 #
 # Der Installer wendet nur den fertigen, geprüften Patch an. Er erzeugt keine Übersetzungen.
@@ -22,8 +25,9 @@ NODE_MAJOR_MIN=22
 NODE_MINOR_MIN=12
 
 PANEL=/var/www/pterodactyl
-ACTION=install
+ACTION=
 ASSUME_YES=0
+BACKUP_ROOT="${GERMANDACTYL_BACKUP_DIR:-/var/backups/germandactyl}"
 
 TMP=
 STAGE=
@@ -31,6 +35,8 @@ TRANSACTION=0
 OUR_MAINTENANCE=0
 CONFIG_WAS_CACHED=0
 LOCALE_CHANGED=0
+FULL_BACKUP=
+LOG=
 CHANGED=()
 ADDED=()
 
@@ -49,24 +55,30 @@ usage() {
     cat <<HELP
 ${C_BOLD}GermanDactyl V2${C_RESET} – deutsche Übersetzung für Pterodactyl Panel v2
 
-Installation:
+Aufruf (zeigt ein Auswahlmenü):
   curl -fsSL ${RAW}/install.sh | sudo bash -s --
 
-Optionen:
-  -d <pfad>   Panel-Verzeichnis (Standard: /var/www/pterodactyl)
+Optionen für den Aufruf ohne Menü:
+  -i          Installieren (fragt, ob Panel-Verzeichnis und Datenbank gesichert werden sollen)
   -u          Deinstallieren: Originaldateien und vorherige Sprache wiederherstellen
+  -r          Eine Sicherung von Panel-Verzeichnis und Datenbank wiederherstellen
   -c          Nur prüfen, ob die Übersetzung installiert werden kann
-  -y          Keine Rückfragen und kein Countdown
+  -d <pfad>   Panel-Verzeichnis (Standard: /var/www/pterodactyl)
+  -y          Keine Rückfragen und kein Countdown (bei -i wird eine Sicherung angelegt)
   -h          Diese Hilfe
+
+Sicherungen liegen in: ${BACKUP_ROOT}
 
 Unterstützte Panel-Versionen: ${SUPPORTED_VERSIONS[*]}
 HELP
 }
 
-while getopts ':d:ucyh' option; do
+while getopts ':d:iurcyh' option; do
     case "$option" in
         d) PANEL=$OPTARG ;;
+        i) ACTION=install ;;
         u) ACTION=uninstall ;;
+        r) ACTION=restore ;;
         c) ACTION=check ;;
         y) ASSUME_YES=1 ;;
         h) usage; exit 0 ;;
@@ -85,6 +97,233 @@ ask() {
     [[ "$answer" =~ ^[jJyY]$ ]]
 }
 
+# Wie ask(), aber "Enter" bedeutet Ja.
+ask_default_yes() {
+    local answer=''
+    ((ASSUME_YES)) && return 0
+    if [[ -r /dev/tty ]]; then
+        read -r -p "$1 [J/n] " answer < /dev/tty || true
+    else
+        return 0
+    fi
+    [[ ! "$answer" =~ ^[nN]$ ]]
+}
+
+choose_action() {
+    local choice=''
+    if ((ASSUME_YES)); then
+        ACTION=install
+        return
+    fi
+    [[ -r /dev/tty ]] || die 'Keine Eingabe möglich. Bitte eine Option angeben (z. B. -i zum Installieren, -h für Hilfe).'
+    printf '\n%sGermanDactyl V2%s – deutsche Übersetzung für Pterodactyl Panel v2\n\n' "$C_BOLD" "$C_RESET"
+    printf '  1) Übersetzung installieren\n'
+    printf '  2) Übersetzung deinstallieren\n'
+    printf '  3) Sicherung (Panel-Verzeichnis + Datenbank) wiederherstellen\n'
+    printf '  4) Nur prüfen, ob die Übersetzung installiert werden kann\n'
+    printf '  0) Abbrechen\n\n'
+    while :; do
+        read -r -p 'Auswahl: ' choice < /dev/tty || die 'Abgebrochen.'
+        case "$choice" in
+            1) ACTION=install; return ;;
+            2) ACTION=uninstall; return ;;
+            3) ACTION=restore; return ;;
+            4) ACTION=check; return ;;
+            0) info 'Abgebrochen. Es wurde nichts verändert.'; exit 0 ;;
+            *) warn 'Bitte 0, 1, 2, 3 oder 4 eingeben.' ;;
+        esac
+    done
+}
+
+# ---------------------------------------------------------------- Datenbank-Hilfen
+
+GD_DB_DRIVER='' GD_DB_HOST='' GD_DB_PORT='' GD_DB_NAME='' GD_DB_USER='' GD_DB_PASS='' GD_DB_SOCKET=''
+
+# Liest die Datenbankverbindung des Panels über Laravel aus (berücksichtigt .env und Umgebungsvariablen).
+read_db_config() {
+    local output line key value
+    output=$(cd -- "$1" && php artisan tinker --no-interaction --execute '
+        $c = config("database.connections.".config("database.default"));
+        foreach (["driver", "host", "port", "database", "username", "password", "unix_socket"] as $k) {
+            echo "GDDB_", $k, "=", base64_encode((string) ($c[$k] ?? "")), PHP_EOL;
+        }
+    ' 2>/dev/null) || return 1
+    GD_DB_DRIVER='' GD_DB_HOST='' GD_DB_PORT='' GD_DB_NAME='' GD_DB_USER='' GD_DB_PASS='' GD_DB_SOCKET=''
+    while IFS= read -r line; do
+        [[ "$line" == GDDB_*=* ]] || continue
+        key=${line%%=*}
+        value=$(printf '%s' "${line#*=}" | base64 -d)
+        case "$key" in
+            GDDB_driver) GD_DB_DRIVER=$value ;;
+            GDDB_host) GD_DB_HOST=$value ;;
+            GDDB_port) GD_DB_PORT=$value ;;
+            GDDB_database) GD_DB_NAME=$value ;;
+            GDDB_username) GD_DB_USER=$value ;;
+            GDDB_password) GD_DB_PASS=$value ;;
+            GDDB_unix_socket) GD_DB_SOCKET=$value ;;
+        esac
+    done <<< "$output"
+    [[ ("$GD_DB_DRIVER" == mysql || "$GD_DB_DRIVER" == mariadb) && -n "$GD_DB_NAME" && -n "$GD_DB_USER" ]]
+}
+
+db_connection_args() {
+    GD_DB_ARGS=("--user=$GD_DB_USER")
+    if [[ -n "$GD_DB_SOCKET" ]]; then
+        GD_DB_ARGS+=("--socket=$GD_DB_SOCKET")
+    else
+        GD_DB_ARGS+=("--host=${GD_DB_HOST:-127.0.0.1}" "--port=${GD_DB_PORT:-3306}")
+    fi
+}
+
+first_command() {
+    local candidate
+    for candidate in "$@"; do
+        if command -v "$candidate" >/dev/null; then printf '%s' "$candidate"; return 0; fi
+    done
+    return 1
+}
+
+# ---------------------------------------------------------------- Vollständige Sicherung
+
+create_full_backup() {
+    local stamp dir parent name dump used free
+    stamp=$(date +%Y%m%d-%H%M%S)
+    dir="$BACKUP_ROOT/backup-$VERSION-$stamp"
+    parent=$(dirname -- "$PANEL")
+    name=$(basename -- "$PANEL")
+
+    dump=$(first_command mysqldump mariadb-dump) || { warn 'mysqldump bzw. mariadb-dump wurde nicht gefunden (Paket mysql-client/mariadb-client).'; return 1; }
+    read_db_config "$PANEL" || { warn 'Die Datenbankverbindung des Panels konnte nicht ausgelesen werden (nur MySQL/MariaDB wird unterstützt).'; return 1; }
+    db_connection_args
+
+    mkdir -p -- "$BACKUP_ROOT" && chmod 700 -- "$BACKUP_ROOT" || return 1
+    used=$(du -sm --exclude=node_modules -- "$PANEL" 2>/dev/null | cut -f1)
+    free=$(df -Pm -- "$BACKUP_ROOT" | awk 'NR == 2 { print $4 }')
+    if [[ -n "$used" && -n "$free" ]] && ((free < used)); then
+        warn "Wenig freier Speicher in $BACKUP_ROOT (${free} MB frei, Panel-Verzeichnis ca. ${used} MB)."
+        ask 'Trotzdem versuchen?' || return 1
+    fi
+    mkdir -m 700 -- "$dir" || return 1
+
+    info 'Sichere die Datenbank …'
+    if ! MYSQL_PWD="$GD_DB_PASS" "$dump" "${GD_DB_ARGS[@]}" --single-transaction --quick --routines --triggers \
+        --no-tablespaces --add-drop-database --databases "$GD_DB_NAME" 2>> "$LOG" | gzip > "$dir/database.sql.gz"; then
+        rm -rf -- "$dir"
+        warn 'Die Datenbank konnte nicht gesichert werden.'
+        return 1
+    fi
+
+    info 'Sichere das Panel-Verzeichnis (kann einige Minuten dauern) …'
+    if ! tar -czpf "$dir/panel.tar.gz" -C "$parent" --exclude="$name/node_modules" \
+        --exclude="$name/storage/germandactyl" "$name" 2>> "$LOG"; then
+        rm -rf -- "$dir"
+        warn 'Das Panel-Verzeichnis konnte nicht gesichert werden.'
+        return 1
+    fi
+
+    {
+        printf 'panel=%s\n' "$PANEL"
+        printf 'version=%s\n' "$VERSION"
+        printf 'date=%s\n' "$(date '+%d.%m.%Y %H:%M:%S')"
+        printf 'database=%s\n' "$GD_DB_NAME"
+    } > "$dir/info.txt"
+    (cd -- "$dir" && sha256sum database.sql.gz panel.tar.gz > SHA256SUMS)
+    chmod 600 -- "$dir"/*
+    FULL_BACKUP=$dir
+    ok "Sicherung erstellt: $dir"
+}
+
+# ---------------------------------------------------------------- Sicherung wiederherstellen
+
+backup_value() { sed -nE "s/^$2=(.*)$/\1/p" "$1/info.txt" | head -n 1; }
+
+restore_full_backup() {
+    local backups=() dir choice index target parent stamp old client
+    command -v tar >/dev/null && command -v gzip >/dev/null && command -v php >/dev/null \
+        || die 'tar, gzip und php werden zum Wiederherstellen benötigt.'
+    client=$(first_command mysql mariadb) || die 'Der MySQL-Client (mysql bzw. mariadb) wurde nicht gefunden.'
+
+    mapfile -t backups < <(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d -name 'backup-*' 2>/dev/null | LC_ALL=C sort -r)
+    ((${#backups[@]} > 0)) || die "Keine Sicherungen in $BACKUP_ROOT gefunden."
+
+    printf '\nVorhandene Sicherungen (neueste zuerst):\n\n'
+    index=1
+    for dir in "${backups[@]}"; do
+        printf '  %d) %s – Panel %s – %s\n' "$index" "$(backup_value "$dir" date)" \
+            "$(backup_value "$dir" version)" "$(backup_value "$dir" panel)"
+        index=$((index + 1))
+    done
+    printf '\n'
+    if ((ASSUME_YES)); then
+        choice=1
+        info 'Ohne Rückfrage (-y) wird die neueste Sicherung verwendet.'
+    else
+        [[ -r /dev/tty ]] || die 'Keine Eingabe möglich.'
+        read -r -p 'Welche Sicherung soll wiederhergestellt werden? (0 = Abbrechen) ' choice < /dev/tty || die 'Abgebrochen.'
+    fi
+    [[ "$choice" =~ ^[0-9]+$ ]] || die 'Ungültige Auswahl.'
+    ((choice != 0)) || { info 'Abgebrochen. Es wurde nichts verändert.'; exit 0; }
+    ((choice <= ${#backups[@]})) || die 'Ungültige Auswahl.'
+    dir=${backups[$((choice - 1))]}
+
+    [[ -f "$dir/info.txt" && -f "$dir/panel.tar.gz" && -f "$dir/database.sql.gz" && -f "$dir/SHA256SUMS" ]] \
+        || die "Die Sicherung $dir ist unvollständig."
+    (cd -- "$dir" && sha256sum --check --status SHA256SUMS) || die 'Die Sicherung ist beschädigt (Prüfsumme stimmt nicht). Es wurde nichts verändert.'
+    target=$(backup_value "$dir" panel)
+    [[ "$target" == /* && "$target" != / ]] || die 'Der Panel-Pfad in der Sicherung ist ungültig.'
+    parent=$(dirname -- "$target")
+
+    warn "Das Panel-Verzeichnis $target und die Datenbank \"$(backup_value "$dir" database)\" werden auf den Stand vom $(backup_value "$dir" date) zurückgesetzt."
+    warn 'Alle Änderungen seit dieser Sicherung (auch neue Server, Benutzer und Einstellungen) gehen verloren.'
+    ask 'Wirklich wiederherstellen?' || { info 'Abgebrochen. Es wurde nichts verändert.'; exit 0; }
+
+    mkdir -p -- "$BACKUP_ROOT"
+    LOG="$BACKUP_ROOT/restore.log"
+    exec 8> "$BACKUP_ROOT/.restore.lock"
+    flock -n 8 || die 'Es läuft bereits eine Wiederherstellung.'
+
+    stamp=$(date +%Y%m%d-%H%M%S)
+    old="$target.vor-wiederherstellung-$stamp"
+    if [[ -e "$target" ]]; then
+        if [[ -f "$target/artisan" ]]; then (cd -- "$target" && php artisan down --no-interaction >> "$LOG" 2>&1) || true; fi
+        mv -- "$target" "$old" || die "Das aktuelle Panel-Verzeichnis konnte nicht verschoben werden."
+    fi
+
+    info 'Stelle das Panel-Verzeichnis wieder her …'
+    if ! tar -xzpf "$dir/panel.tar.gz" -C "$parent" 2>> "$LOG"; then
+        rm -rf -- "$target"
+        [[ -e "$old" ]] && mv -- "$old" "$target"
+        die "Das Panel-Verzeichnis konnte nicht wiederhergestellt werden. Der vorherige Stand wurde zurückgelegt. Details: $LOG"
+    fi
+    ok 'Panel-Verzeichnis wiederhergestellt.'
+
+    info 'Stelle die Datenbank wieder her …'
+    read_db_config "$target" || die "Die Datenbankverbindung konnte nicht ausgelesen werden. Die Dateien sind wiederhergestellt, die Datenbank nicht. Vorheriger Stand: $old"
+    db_connection_args
+    if ! gzip -dc "$dir/database.sql.gz" | MYSQL_PWD="$GD_DB_PASS" "$client" "${GD_DB_ARGS[@]}" 2>> "$LOG"; then
+        die "Die Datenbank konnte nicht wiederhergestellt werden (Details: $LOG). Die Dateien sind wiederhergestellt; der vorherige Stand liegt in $old."
+    fi
+    ok 'Datenbank wiederhergestellt.'
+
+    (
+        cd -- "$target"
+        php artisan view:clear --no-interaction
+        php artisan queue:restart --no-interaction
+        php artisan up --no-interaction
+    ) >> "$LOG" 2>&1 || warn "Cache/Queue konnten nicht vollständig neu gestartet werden. Details: $LOG"
+
+    if [[ -e "$old" ]]; then
+        if ask_default_yes "Den vorherigen Stand ($old) löschen?"; then
+            rm -rf -- "$old"
+            ok 'Vorheriger Stand gelöscht.'
+        else
+            info "Der vorherige Stand bleibt erhalten: $old"
+        fi
+    fi
+    ok "Die Sicherung vom $(backup_value "$dir" date) wurde wiederhergestellt."
+    info 'Starte zur Sicherheit auch PHP-FPM und die Queue-Worker neu (z. B. systemctl restart php8.3-fpm pteroq).'
+}
+
 countdown() {
     ((ASSUME_YES)) && return 0
     local seconds=10
@@ -100,6 +339,11 @@ countdown() {
 # ---------------------------------------------------------------- Vorprüfung
 
 [[ $EUID -eq 0 ]] || die 'Bitte als root ausführen (z. B. mit sudo).'
+[[ -n "$ACTION" ]] || choose_action
+if [[ "$ACTION" == restore ]]; then
+    restore_full_backup
+    exit 0
+fi
 for command in git tar sha256sum php find stat flock; do
     command -v "$command" >/dev/null || die "Benötigtes Programm fehlt: $command"
 done
@@ -258,7 +502,7 @@ finish() {
     if ((OUR_MAINTENANCE)); then php artisan up --no-interaction >> "$LOG" 2>&1 || status=1; fi
     [[ -n "$STAGE" && "$STAGE" == "$STATE"/stage.* ]] && rm -rf -- "$STAGE"
     [[ -n "$TMP" && -d "$TMP" ]] && rm -rf -- "$TMP"
-    ((status == 0)) || warn "Details stehen im Protokoll: $LOG"
+    if ((status != 0)) && [[ -n "$LOG" && -s "$LOG" ]]; then warn "Details stehen im Protokoll: $LOG"; fi
     exit "$status"
 }
 trap finish EXIT
@@ -396,9 +640,20 @@ if [[ "$ACTION" == check ]]; then
     exit 0
 fi
 
+WANT_BACKUP=0
+printf '\n'
+info 'Optional kann vorher eine vollständige Sicherung angelegt werden: das ganze Panel-Verzeichnis'
+info "und die Panel-Datenbank, gespeichert in $BACKUP_ROOT. Sie lässt sich später mit"
+info 'diesem Skript (Menüpunkt 3 bzw. Option -r) wiederherstellen, falls etwas schiefgeht.'
+ask_default_yes 'Vollständige Sicherung von Panel-Verzeichnis und Datenbank anlegen?' && WANT_BACKUP=1
+
 info "GermanDactyl wird jetzt für Panel $VERSION installiert."
 info 'Das Panel geht dabei kurz in den Wartungsmodus.'
 countdown
+
+if ((WANT_BACKUP)); then
+    create_full_backup || die 'Die Sicherung ist fehlgeschlagen. Es wurde nichts installiert und nichts verändert.'
+fi
 
 # ---------------------------------------------------------------- Oberfläche getrennt bauen
 
@@ -468,4 +723,5 @@ if ((OUR_MAINTENANCE)); then php artisan up --no-interaction >> "$LOG" 2>&1; OUR
 printf '\n'
 ok "${C_BOLD}GermanDactyl wurde erfolgreich installiert.${C_RESET}"
 info 'Lade das Panel im Browser neu (ggf. mit Strg+F5).'
+[[ -n "$FULL_BACKUP" ]] && info "Vollständige Sicherung: $FULL_BACKUP (wiederherstellen mit Option -r)"
 info "Deinstallieren: curl -fsSL $RAW/install.sh | sudo bash -s -- -u"

@@ -1,143 +1,211 @@
 # GermanDactyl V2
 
-German translation for **Pterodactyl Panel v2** (currently the beta releases).
+[English](README_EN.md) | **Deutsch**
 
-GermanDactyl V2 translates the complete panel into German: the login pages, the dashboard, your account, every server page (console, files, databases, schedules, users, backups, network, startup, settings), the whole admin area, error and validation messages, the emails the panel sends, and the admin command-line prompts.
+Deutsche Übersetzung für das **Pterodactyl Panel v2** (aktuell die Beta-Versionen).
 
-It works like the [original GermanDactyl](https://github.com/pavl21/GermanDactyl) for Panel v1: you run one installer command, it checks your panel version, makes a backup, applies the translation and rebuilds the panel's web interface. One command also removes it again.
+GermanDactyl V2 übersetzt das komplette Panel ins Deutsche: die Anmeldeseiten, das Dashboard, dein Konto, alle Serverseiten (Konsole, Dateien, Datenbanken, Zeitpläne, Benutzer, Sicherungen, Netzwerk, Startparameter, Einstellungen), den gesamten Administrationsbereich, Fehler- und Prüfmeldungen, die E-Mails, die das Panel verschickt, und die Admin-Befehle auf der Kommandozeile.
 
-> **This is not an official Pterodactyl project.** Pterodactyl v2 is still in beta. Test the translation on a staging panel before using it on a production panel, and keep your own backups.
+Es funktioniert wie das [originale GermanDactyl](https://github.com/pavl21/GermanDactyl) für Panel v1: Du führst einen Befehl aus und wählst im Menü, ob du installieren, deinstallieren oder eine Sicherung wiederherstellen möchtest. Bei der Installation prüft der Installer deine Panel-Version, bietet eine vollständige Sicherung von Panel-Verzeichnis und Datenbank an, spielt die Übersetzung ein und baut die Weboberfläche neu.
 
-## Supported versions
+> **Dies ist kein offizielles Pterodactyl-Projekt.** Pterodactyl v2 befindet sich noch in der Beta-Phase. Teste die Übersetzung möglichst zuerst auf einem Testpanel, bevor du sie auf einem Produktivsystem einsetzt, und lege eigene Sicherungen an.
 
-| Panel version | Supported |
+## Unterstützte Versionen
+
+| Panel-Version | Unterstützt |
 |---|---|
-| **2.0.0-beta.3** | ✅ Yes |
-| 2.0.0-beta.2 and older | ❌ No – please update your panel first |
-| 1.x | ❌ No – use the [original GermanDactyl](https://github.com/pavl21/GermanDactyl) |
+| **2.0.0-beta.3** | ✅ Ja |
+| 2.0.0-beta.2 und älter | ❌ Nein – bitte zuerst das Panel aktualisieren |
+| 1.x | ❌ Nein – nutze das [originale GermanDactyl](https://github.com/pavl21/GermanDactyl) |
 
-The installer reads the version from your panel and refuses to run on any version that is not listed above. Panels installed straight from the Git source (version `canary`) are not supported.
+Der Installer liest die Version aus deinem Panel aus und bricht bei jeder Version ab, die nicht in der Tabelle steht. Panels, die direkt aus dem Git-Quellcode installiert wurden (Version `canary`), werden nicht unterstützt.
 
-## Requirements
+## Voraussetzungen
 
-- A working **Pterodactyl Panel 2.0.0-beta.3**, installed from the official release.
-- **Root access** to the server (`sudo`).
-- **Node.js 22.12 or newer** and npm, used to rebuild the web interface. On Debian and Ubuntu the installer offers to install Node.js 22 for you.
-- `git`, `curl` and `tar` (already installed on most servers).
-- About **2 GB of RAM** (RAM + swap) for the build step.
-- A normal (non-Docker) panel installation. The official Pterodactyl Docker image keeps the panel files inside the image, so the translation would be lost whenever the container is recreated.
-- Your panel files must be unmodified. Addons or themes that change the panel's own source files can prevent the translation from applying – the installer then stops without changing anything.
+- Ein funktionierendes **Pterodactyl Panel 2.0.0-beta.3**, installiert aus dem offiziellen Release.
+- Eine normale Installation (kein Docker). Beim offiziellen Docker-Image liegen die Panel-Dateien im Image – die Übersetzung ginge verloren, sobald der Container neu erstellt wird.
+- **Root-Rechte** auf dem Server (`sudo`).
+- **Node.js 22.12 oder neuer** und npm, um die Weboberfläche neu zu bauen. Unter Debian und Ubuntu bietet der Installer an, Node.js 22 automatisch zu installieren.
+- `git`, `curl` und `tar` (auf den meisten Servern bereits vorhanden).
+- Für die optionale vollständige Sicherung: `mysqldump` bzw. `mariadb-dump` (Paket `mysql-client` oder `mariadb-client`, auf Panel-Servern meist vorhanden) und genug freier Speicher in `/var/backups`.
+- Etwa **2 GB Arbeitsspeicher** (RAM + Swap) für den Build.
+- Unveränderte Panel-Dateien. Addons oder Themes, die Quelldateien des Panels verändern, können verhindern, dass die Übersetzung passt – der Installer bricht dann ab, ohne etwas zu verändern.
 
 ## Installation
 
-Run this on your panel server:
+Führe auf deinem Panel-Server aus:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/DasEric/GermanDactyl-V2/main/install.sh | sudo bash -s --
 ```
 
-If your panel is not in `/var/www/pterodactyl`, add `-d` with your path:
+Es erscheint ein Menü:
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/DasEric/GermanDactyl-V2/main/install.sh | sudo bash -s -- -d /path/to/panel
+```
+  1) Übersetzung installieren
+  2) Übersetzung deinstallieren
+  3) Sicherung (Panel-Verzeichnis + Datenbank) wiederherstellen
+  4) Nur prüfen, ob die Übersetzung installiert werden kann
+  0) Abbrechen
 ```
 
-What the installer does:
+Wähle **1**. Bevor etwas verändert wird, fragt der Installer, ob er eine vollständige Sicherung anlegen soll (siehe [Sicherung und Wiederherstellung](#sicherung-und-wiederherstellung)). Die Antwort **Ja** wird empfohlen.
 
-1. Checks that it runs as root and that the folder contains a panel.
-2. Reads your panel version and stops if it is not supported.
-3. Downloads the translation patch and verifies its SHA-256 checksum.
-4. Checks that the patch fits your panel files exactly (nothing is changed if it does not).
-5. Installs Node.js if needed (asks first).
-6. Builds the German web interface in a separate temporary folder – your running panel is not touched while it builds.
-7. Saves a backup of every file it will change to `storage/germandactyl/backup.tar.gz` inside your panel folder.
-8. Puts the panel into maintenance mode for a few seconds, applies the translation and copies in the new interface.
-9. Sets German as the panel's default language and switches all users who use English to German.
-10. Clears the caches, fixes file ownership, restarts the queue workers and ends maintenance mode.
+Liegt dein Panel nicht unter `/var/www/pterodactyl`, gib den Pfad mit `-d` an:
 
-If anything goes wrong after the backup was made, the installer restores the original files automatically.
+```bash
+curl -fsSL https://raw.githubusercontent.com/DasEric/GermanDactyl-V2/main/install.sh | sudo bash -s -- -d /pfad/zum/panel
+```
 
-Afterwards reload the panel in your browser (if it still shows English, press `Ctrl` + `F5`).
+Das macht der Installer:
 
-### Installer options
+1. Prüft, ob er als root läuft und ob im Ordner ein Panel liegt.
+2. Liest die Panel-Version aus und bricht ab, wenn sie nicht unterstützt wird.
+3. Lädt den Übersetzungs-Patch herunter und prüft dessen SHA-256-Prüfsumme.
+4. Prüft, ob der Patch exakt zu deinen Panel-Dateien passt (sonst wird nichts verändert).
+5. Installiert bei Bedarf Node.js (fragt vorher nach).
+6. Legt auf Wunsch eine vollständige Sicherung von Panel-Verzeichnis und Datenbank an.
+7. Baut die deutsche Weboberfläche in einem separaten, temporären Ordner – dein laufendes Panel bleibt währenddessen unberührt.
+8. Sichert zusätzlich jede Datei, die er ändern wird, in `storage/germandactyl/backup.tar.gz` innerhalb deines Panel-Ordners.
+9. Schaltet das Panel für einige Sekunden in den Wartungsmodus, spielt die Übersetzung ein und kopiert die neue Oberfläche hinein.
+10. Stellt Deutsch als Standardsprache des Panels ein und stellt alle Benutzer, die Englisch verwenden, auf Deutsch um.
+11. Leert die Caches, setzt die Dateibesitzer, startet die Queue-Worker neu und beendet den Wartungsmodus.
 
-| Option | Meaning |
+Geht nach dem Anlegen der Sicherung etwas schief, stellt der Installer die Originaldateien automatisch wieder her.
+
+Lade danach das Panel im Browser neu (falls noch Englisch angezeigt wird: `Strg` + `F5`).
+
+### Optionen des Installers
+
+Statt des Menüs kannst du die Aktion auch direkt als Option angeben:
+
+| Option | Bedeutung |
 |---|---|
-| `-d <path>` | Panel folder (default: `/var/www/pterodactyl`) |
-| `-c` | Only check whether the translation can be installed; change nothing |
-| `-u` | Uninstall the translation |
-| `-y` | Do not ask questions and skip the 10-second countdown |
-| `-h` | Show the help |
+| `-i` | Übersetzung installieren (fragt nach der Sicherung) |
+| `-u` | Übersetzung deinstallieren |
+| `-r` | Vollständige Sicherung wiederherstellen |
+| `-c` | Nur prüfen, ob die Übersetzung installiert werden kann – nichts verändern |
+| `-d <pfad>` | Panel-Ordner (Standard: `/var/www/pterodactyl`) |
+| `-y` | Keine Rückfragen und kein 10-Sekunden-Countdown (bei `-i` wird die Sicherung angelegt, bei `-r` die neueste Sicherung verwendet) |
+| `-h` | Hilfe anzeigen |
 
-Example – check first, then install:
+Beispiel – erst prüfen, dann installieren:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/DasEric/GermanDactyl-V2/main/install.sh | sudo bash -s -- -c
 ```
 
-A log of every run is written to `storage/germandactyl/install.log` inside your panel folder.
+Jeder Durchlauf wird in `storage/germandactyl/install.log` innerhalb deines Panel-Ordners protokolliert.
 
-## Language
+## Sprache
 
-After installing, German is the default language for the panel, for guests on the login page and for emails.
+Nach der Installation ist Deutsch die Standardsprache des Panels – für Gäste auf der Anmeldeseite und für E-Mails.
 
-- Users who had **English** selected are switched to **German** once, during installation.
-- Every user can still change their own language under **Account → Language**.
-- Admins can change the default language under **Admin → Settings → General**.
+- Benutzer, die **Englisch** eingestellt hatten, werden bei der Installation einmalig auf **Deutsch** umgestellt.
+- Jeder Benutzer kann seine Sprache weiterhin selbst unter **Konto → Sprache** ändern.
+- Admins können die Standardsprache unter **Administration → Einstellungen → Allgemein** ändern.
 
-Emails are sent in the language of the person receiving them.
+E-Mails werden in der Sprache des jeweiligen Empfängers verschickt.
 
-## Uninstall
+## Sicherung und Wiederherstellung
+
+Bei der Installation fragt der Installer:
+
+```
+Vollständige Sicherung von Panel-Verzeichnis und Datenbank anlegen? [J/n]
+```
+
+Mit **Ja** (oder einfach `Enter`) sichert er, bevor irgendetwas verändert wird:
+
+- das komplette Panel-Verzeichnis inklusive `.env` (ohne `node_modules`) und
+- die komplette Panel-Datenbank.
+
+Die Sicherung wird in einem eigenen Ordner gespeichert, z. B.:
+
+```
+/var/backups/germandactyl/backup-2.0.0-beta.3-20261126-153000/
+├── panel.tar.gz       # Panel-Verzeichnis
+├── database.sql.gz    # Datenbank
+├── info.txt           # Panel-Pfad, Version, Datum, Datenbankname
+└── SHA256SUMS         # Prüfsummen
+```
+
+Der Ordner ist nur für root lesbar, denn er enthält die `.env` mit deinen Zugangsdaten. Schlägt die Sicherung fehl, bricht der Installer ab, ohne etwas zu verändern.
+
+**Wiederherstellen**, falls etwas schiefgeht – Menüpunkt **3** oder:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/DasEric/GermanDactyl-V2/main/install.sh | sudo bash -s -- -r
+```
+
+Der Installer zeigt alle vorhandenen Sicherungen an, du wählst eine aus und bestätigst. Dann:
+
+1. wird die Prüfsumme der Sicherung kontrolliert,
+2. wird das aktuelle Panel-Verzeichnis zur Seite gelegt (`…/pterodactyl.vor-wiederherstellung-<datum>`),
+3. wird das gesicherte Panel-Verzeichnis zurückgespielt,
+4. wird die Datenbank auf den gesicherten Stand zurückgesetzt,
+5. werden Caches geleert und die Queue-Worker neu gestartet,
+6. wirst du gefragt, ob der zur Seite gelegte alte Stand gelöscht werden soll.
+
+> **Achtung:** Beim Wiederherstellen gehen alle Änderungen seit der Sicherung verloren – auch neue Server, Benutzer und Einstellungen. Die Dateien deiner Gameserver auf den Wings-Nodes sind davon nicht betroffen.
+
+Alte Sicherungen löschst du bei Bedarf einfach selbst aus `/var/backups/germandactyl/`.
+
+## Deinstallation
+
+Menüpunkt **2** oder:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/DasEric/GermanDactyl-V2/main/install.sh | sudo bash -s -- -u
 ```
 
-This restores the original panel files and web interface from the backup and sets the default language back to what it was before. Only the users that the installer switched to German are set back to English.
+Dabei werden die originalen Panel-Dateien und die Weboberfläche aus der Sicherung wiederhergestellt und die Standardsprache auf den vorherigen Wert zurückgesetzt. Nur die Benutzer, die der Installer auf Deutsch umgestellt hat, werden wieder auf Englisch gestellt.
 
-## Updating your panel
+## Panel aktualisieren
 
-When a new Pterodactyl version comes out:
+Wenn eine neue Pterodactyl-Version erscheint:
 
-1. Update your panel as described in the Pterodactyl documentation. The update replaces the panel files, which also removes the translation.
-2. Run the installer again. If the new version is supported, it installs the matching translation. If it is not supported yet, the panel keeps working in English until a new GermanDactyl version is released.
+1. Aktualisiere dein Panel wie in der Pterodactyl-Dokumentation beschrieben. Das Update ersetzt die Panel-Dateien und entfernt damit auch die Übersetzung.
+2. Starte den Installer erneut. Wird die neue Version unterstützt, installiert er die passende Übersetzung. Wird sie noch nicht unterstützt, läuft dein Panel weiter auf Englisch, bis eine neue GermanDactyl-Version erscheint.
 
-You do not need to uninstall before updating the panel.
+Vor einem Panel-Update musst du GermanDactyl nicht deinstallieren.
 
-## Troubleshooting
+## Fehlerbehebung
 
-| Message | What to do |
+| Meldung | Lösung |
 |---|---|
-| `Panel-Version … wird nicht unterstützt` | Your panel version is not supported. Update the panel to a supported version (see the table above). |
-| `Der Patch passt nicht zu den Panel-Dateien` | Some panel files were changed, usually by an addon or theme that edits the panel source. Remove those changes or reinstall the panel files, then try again. |
-| `Das Bauen der Oberfläche ist fehlgeschlagen` | Usually not enough memory or an old Node.js version. Check `storage/germandactyl/install.log`, add swap or update Node.js, then run the installer again. Your panel was not changed. |
-| `Es läuft bereits eine andere GermanDactyl-Installation` | Wait until the other run has finished. |
-| The panel still shows English | Reload with `Ctrl` + `F5`. Check that your own account language is set to German under **Account**. |
+| `Panel-Version … wird nicht unterstützt` | Deine Panel-Version wird nicht unterstützt. Aktualisiere das Panel auf eine unterstützte Version (siehe Tabelle oben). |
+| `Der Patch passt nicht zu den Panel-Dateien` | Einige Panel-Dateien wurden verändert, meist durch ein Addon oder Theme, das den Quellcode bearbeitet. Entferne diese Änderungen oder spiele die Panel-Dateien neu ein und versuche es erneut. |
+| `Das Bauen der Oberfläche ist fehlgeschlagen` | Meist zu wenig Arbeitsspeicher oder eine zu alte Node.js-Version. Sieh in `storage/germandactyl/install.log` nach, lege Swap an oder aktualisiere Node.js und starte den Installer erneut. Dein Panel wurde nicht verändert. |
+| `Es läuft bereits eine andere GermanDactyl-Installation` | Warte, bis der andere Durchlauf beendet ist. |
+| `mysqldump bzw. mariadb-dump wurde nicht gefunden` | Installiere den Datenbank-Client (`apt install mariadb-client` bzw. `mysql-client`) oder installiere ohne Sicherung. |
+| `Die Sicherung ist fehlgeschlagen` | Meist zu wenig Speicherplatz oder fehlende Datenbankrechte. Details stehen in `storage/germandactyl/install.log`. Es wurde nichts installiert. |
+| Nach dem Installieren funktioniert etwas nicht | Erst deinstallieren (Menüpunkt 2). Hilft das nicht, die vollständige Sicherung wiederherstellen (Menüpunkt 3). |
+| Das Panel ist immer noch englisch | Lade die Seite mit `Strg` + `F5` neu. Prüfe, ob in deinem Konto unter **Konto** Deutsch als Sprache eingestellt ist. |
 
-## What is translated – and what is not
+## Was übersetzt wird – und was nicht
 
-Translated: all panel pages and dialogs, notifications, validation and error messages, activity log entries, the six emails the panel sends (account created, added to / removed from a server, password reset, server installed, test email), and the admin command-line prompts.
+Übersetzt: alle Seiten und Dialoge des Panels, Benachrichtigungen, Prüf- und Fehlermeldungen, Einträge im Aktivitätsprotokoll, die sechs E-Mails des Panels (Konto erstellt, zu einem Server hinzugefügt / von einem Server entfernt, Passwort zurücksetzen, Server installiert, Test-E-Mail) sowie die Admin-Befehle auf der Kommandozeile.
 
-Deliberately **not** translated:
+Bewusst **nicht** übersetzt:
 
-- Anything you or your users typed (server names, descriptions, file contents, egg names and variables, …).
-- Game-server console output – it comes from the game server itself.
-- Messages from Wings and other remote services; they are shown as they arrive.
-- Third-party extensions and themes – they bring their own texts.
-- Technical diagnostics meant for extension developers (manifest schema checks and `p:extensions:*` developer commands), API field names and error codes.
+- Alles, was du oder deine Benutzer eingegeben haben (Servernamen, Beschreibungen, Dateiinhalte, Egg-Namen und -Variablen, …).
+- Die Konsolenausgabe des Gameservers – sie stammt vom Gameserver selbst.
+- Meldungen von Wings und anderen externen Diensten; sie werden so angezeigt, wie sie ankommen.
+- Extensions und Themes von Drittanbietern – sie bringen ihre eigenen Texte mit.
+- Technische Diagnosen für Extension-Entwickler (Manifest-Prüfungen und die Entwicklerbefehle `p:extensions:*`), API-Feldnamen und Fehlercodes.
 
-## For developers
+## Für Entwickler
 
-The translation is a reviewed, version-specific patch (`patches/v<version>.patch`), created by hand from the upstream source – no translations are generated automatically. English texts keep their exact upstream wording, so the panel behaves identically when English is selected.
+Die Übersetzung ist ein geprüfter, versionsgebundener Patch (`patches/v<version>.patch`), der von Hand aus dem Originalquellcode erstellt wurde – Übersetzungen werden nicht automatisch erzeugt. Englische Texte behalten exakt ihren Originalwortlaut, sodass sich das Panel bei Auswahl von Englisch unverändert verhält.
 
-- `patches/` – one patch per supported panel version plus `SHA256SUMS`.
-- `install.sh` – the installer. When it runs from a local clone, it uses the patch from `patches/` instead of downloading it.
-- `tests/` – PHP and frontend tests used to verify the translation in an isolated test panel.
-- `COVERAGE.md` – which areas are translated and how they were checked.
-- `VERIFICATION.txt` – the commands and results of the last test run.
+- `patches/` – ein Patch pro unterstützter Panel-Version sowie `SHA256SUMS`.
+- `install.sh` – der Installer. Wird er aus einem lokalen Klon gestartet, verwendet er den Patch aus `patches/`, statt ihn herunterzuladen.
 
-Frontend texts use `localeText` / `useLocaleText` (an English/German text pair). The patch adds these helpers to the panel's shared SDK runtime, so translated views keep working when a theme ejects them.
+Frontend-Texte verwenden `localeText` / `useLocaleText` (ein englisch-deutsches Textpaar). Der Patch fügt diese Hilfsfunktionen der gemeinsamen SDK-Laufzeit des Panels hinzu, damit übersetzte Ansichten auch dann funktionieren, wenn ein Theme sie überschreibt.
 
-## Credits and license
+## Danksagung und Lizenz
 
-Based on [Pterodactyl Panel](https://github.com/pterodactyl/panel) and inspired by [GermanDactyl](https://github.com/pavl21/GermanDactyl) by pavl21. This is an independent translation project, not an official Pterodactyl release. Pterodactyl® is a registered trademark of Dane Everitt. Upstream copyright and the MIT license are preserved in [LICENSE.md](LICENSE.md).
+Basiert auf dem [Pterodactyl Panel](https://github.com/pterodactyl/panel) und inspiriert von [GermanDactyl](https://github.com/pavl21/GermanDactyl) von pavl21. Dies ist ein unabhängiges Übersetzungsprojekt und keine offizielle Pterodactyl-Veröffentlichung. Pterodactyl® ist eine eingetragene Marke von Dane Everitt.
+
+GermanDactyl V2 steht unter der MIT-Lizenz – siehe [LICENSE.md](LICENSE.md). Der Patch enthält geänderte Teile des Pterodactyl-Quellcodes; dafür gelten weiterhin der Urheberrechtshinweis und die MIT-Lizenz von Pterodactyl, die ebenfalls in [LICENSE.md](LICENSE.md) enthalten sind.
