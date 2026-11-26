@@ -11160,7 +11160,7 @@ index 69d5fa6..89d1836 100644
          </Dialog.Trigger>
      );
 diff --git a/resources/scripts/components/admin/locations/LocationDetailContainer.tsx b/resources/scripts/components/admin/locations/LocationDetailContainer.tsx
-index 53a07e8..b1f2dcd 100644
+index 53a07e8..c371289 100644
 --- a/resources/scripts/components/admin/locations/LocationDetailContainer.tsx
 +++ b/resources/scripts/components/admin/locations/LocationDetailContainer.tsx
 @@ -1,4 +1,5 @@
@@ -11282,7 +11282,7 @@ index 53a07e8..b1f2dcd 100644
 -                            {attributes.nodes_count} nodes · {attributes.servers_count} servers
 +                            {t(
 +                                `${attributes.nodes_count} nodes · ${attributes.servers_count} servers`,
-+                                `${attributes.nodes_count} Nodes · ${attributes.servers_count} Server`
++                                `${attributes.nodes_count} ${attributes.nodes_count === 1 ? 'Node' : 'Nodes'} · ${attributes.servers_count} Server`
 +                            )}
                          </span>
                      </div>
@@ -21793,7 +21793,7 @@ index 7746e0a..54917fc 100644
                  hasError={!!error}
                  aria-invalid={error ? true : undefined}
 diff --git a/resources/scripts/components/server/WebsocketHandler.tsx b/resources/scripts/components/server/WebsocketHandler.tsx
-index cea2e3e..4eeb17b 100644
+index cea2e3e..da19a3f 100644
 --- a/resources/scripts/components/server/WebsocketHandler.tsx
 +++ b/resources/scripts/components/server/WebsocketHandler.tsx
 @@ -9,6 +9,7 @@ import type { ServerStatus } from '@/state/server';
@@ -21883,6 +21883,18 @@ index cea2e3e..4eeb17b 100644
              });
  
          return () => {
+@@ -193,7 +211,10 @@ export default function WebsocketHandler() {
+             <ContentContainer className='flex items-center justify-center'>
+                 <Spinner size='small' />
+                 <p className='ml-2 text-sm text-destructive-foreground'>
+-                    We&apos;re having some trouble connecting to your server, please wait...
++                    {t(
++                        "We're having some trouble connecting to your server, please wait...",
++                        'Es gibt Probleme bei der Verbindung zu deinem Server, bitte warten …'
++                    )}
+                 </p>
+             </ContentContainer>
+         </div>
 diff --git a/resources/scripts/components/server/console/useConsoleSocketLogs.ts b/resources/scripts/components/server/console/useConsoleSocketLogs.ts
 index 6cb6474..155861d 100644
 --- a/resources/scripts/components/server/console/useConsoleSocketLogs.ts
@@ -21981,6 +21993,41 @@ index 9a009a0..e5b300f 100644
                      </form.AppForm>
                  </div>
              </Form>
+diff --git a/resources/scripts/components/server/files/useFileManagerModel.ts b/resources/scripts/components/server/files/useFileManagerModel.ts
+index d966d8b..9e82e1a 100644
+--- a/resources/scripts/components/server/files/useFileManagerModel.ts
++++ b/resources/scripts/components/server/files/useFileManagerModel.ts
+@@ -1,6 +1,7 @@
+ import { useCallback, useMemo } from 'react';
+ import { join, normalize } from 'pathe';
+ import { useNavigate } from '@tanstack/react-router';
++import { localeText as t } from '@/lib/localeText';
+ import {
+     chmodFilesInput,
+     compressFilesInput,
+@@ -50,7 +51,12 @@ const sortFiles = (files: FileObject[]): FileObject[] => {
+ 
+ function allow(granted: boolean, permission: string): void {
+     if (!granted) {
+-        throw new Error(`This action requires the ${permission} permission.`);
++        throw new Error(
++            t(
++                `This action requires the ${permission} permission.`,
++                `Für diese Aktion wird die Berechtigung ${permission} benötigt.`
++            )
++        );
+     }
+ }
+ 
+@@ -202,7 +208,7 @@ export default function useFileManagerModel(): FileManagerModel {
+                 const entry = entries.find((entry) => entry.name === name);
+ 
+                 if (!entry?.openable) {
+-                    throw new Error(`"${name}" cannot be opened.`);
++                    throw new Error(t(`"${name}" cannot be opened.`, `"${name}" kann nicht geöffnet werden.`));
+                 }
+ 
+                 await (entry.kind === 'directory'
 diff --git a/resources/scripts/components/server/files/useFileUploader.ts b/resources/scripts/components/server/files/useFileUploader.ts
 index 6fb3575..6f9dfe8 100644
 --- a/resources/scripts/components/server/files/useFileUploader.ts
@@ -22399,6 +22446,54 @@ index f947313..756e7d9 100644
 -    return dayjs(date).fromNow();
 +    return dayjs(date).locale(locale()).fromNow();
  }
+diff --git a/resources/scripts/lib/formatters.ts b/resources/scripts/lib/formatters.ts
+index 57d1f3a..bc44d7c 100644
+--- a/resources/scripts/lib/formatters.ts
++++ b/resources/scripts/lib/formatters.ts
+@@ -1,3 +1,5 @@
++import { localeText } from '@/lib/localeText';
++
+ const _CONVERSION_UNIT = 1024;
+ 
+ function mbToBytes(megabytes: number): number {
+@@ -14,6 +16,13 @@ function scaleBytes(bytes: number, unit: number, decimals: number): number {
+     return Number((bytes / _CONVERSION_UNIT ** unit).toFixed(Math.floor(Math.max(0, decimals))));
+ }
+ 
++/** A decimal number with the separator of the panel language (German uses a comma). */
++function decimalString(value: number): string {
++    const text = String(value);
++
++    return localeText(text, text.replace('.', ','));
++}
++
+ function bytesToString(bytes: number, decimals = 2): string {
+     if (bytes < 1) {
+         return '0 Bytes';
+@@ -21,7 +30,7 @@ function bytesToString(bytes: number, decimals = 2): string {
+ 
+     const i = byteUnitIndex(bytes);
+ 
+-    return `${scaleBytes(bytes, i, decimals)} ${_BYTE_UNITS[i]}`;
++    return `${decimalString(scaleBytes(bytes, i, decimals))} ${_BYTE_UNITS[i]}`;
+ }
+ 
+ function bytesRatioToString(used: number, total: number, decimals = 2): string {
+@@ -33,7 +42,7 @@ function bytesRatioToString(used: number, total: number, decimals = 2): string {
+ 
+     const i = byteUnitIndex(reference);
+ 
+-    return `${scaleBytes(Math.max(0, used), i, decimals)} / ${scaleBytes(total, i, decimals)} ${_BYTE_UNITS[i]}`;
++    return `${decimalString(scaleBytes(Math.max(0, used), i, decimals))} / ${decimalString(scaleBytes(total, i, decimals))} ${_BYTE_UNITS[i]}`;
+ }
+ 
+ /** Wraps IPv6 addresses in brackets. */
+@@ -42,4 +51,4 @@ function ip(value: string): string {
+     return /([a-f0-9:]+:+)+[a-f0-9]+/.test(value) ? `[${value}]` : value;
+ }
+ 
+-export { ip, mbToBytes, bytesToString, bytesRatioToString };
++export { ip, mbToBytes, bytesToString, bytesRatioToString, decimalString };
 diff --git a/resources/scripts/lib/localeText.ts b/resources/scripts/lib/localeText.ts
 new file mode 100644
 index 0000000..767acd7
@@ -22526,6 +22621,41 @@ index ec5a63d..d2f8265 100644
  import type { ComponentType } from 'react';
  import type { ViewName, ViewOverride } from '@/views/registry';
  import type { ExtensionTableName, ExtensionTableColumn } from '@/extensions/tableTypes';
+diff --git a/resources/scripts/sdk/table.tsx b/resources/scripts/sdk/table.tsx
+index 96db60c..f84bb7f 100644
+--- a/resources/scripts/sdk/table.tsx
++++ b/resources/scripts/sdk/table.tsx
+@@ -23,6 +23,7 @@ import {
+     RowActionsMenu as PanelRowActionsMenu,
+ } from '@/components/elements/table/RowActions';
+ import { resolvePanelDestination, type PanelDestination } from './navigation';
++import { useLocaleText } from '@/lib/localeText';
+ 
+ type TableColumnBase<TRow> = {
+     id: string;
+@@ -187,6 +188,13 @@ export function RowActionsMenu(props: { label: string; children: ReactNode }): R
+     return <PanelRowActionsMenu {...props} />;
+ }
+ 
++/** Screen-reader label of the actions column; follows the panel language. */
++function ActionsLabel(): ReactElement {
++    const t = useLocaleText();
++
++    return <span className='sr-only'>{t('Actions', 'Aktionen')}</span>;
++}
++
+ /** The trailing "Actions" column, sized for `actions` icon buttons in a `RowActions`; `width` overrides the size. */
+ export function actionsColumn<TRow>(
+     actions: 1 | 2 | 3,
+@@ -197,7 +205,7 @@ export function actionsColumn<TRow>(
+ 
+     return {
+         id: 'actions',
+-        label: <span className='sr-only'>Actions</span>,
++        label: <ActionsLabel />,
+         cell,
+         headerClassName: className,
+         cellClassName: className,
 diff --git a/resources/scripts/themes/classic/views/account/AccountOverview.tsx b/resources/scripts/themes/classic/views/account/AccountOverview.tsx
 index 39809bd..48e7f27 100644
 --- a/resources/scripts/themes/classic/views/account/AccountOverview.tsx
@@ -23831,7 +23961,7 @@ index 10ee6a6..5afc10c 100644
              </PageContentBlock>
          </PageStatus>
 diff --git a/resources/scripts/themes/classic/views/dashboard/ServerCardMetrics.tsx b/resources/scripts/themes/classic/views/dashboard/ServerCardMetrics.tsx
-index 25913e7..07b270c 100644
+index 25913e7..cbfb1f9 100644
 --- a/resources/scripts/themes/classic/views/dashboard/ServerCardMetrics.tsx
 +++ b/resources/scripts/themes/classic/views/dashboard/ServerCardMetrics.tsx
 @@ -1,4 +1,5 @@
@@ -23875,11 +24005,13 @@ index 25913e7..07b270c 100644
      if (state.kind === 'loading') {
          return <Spinner size='small' />;
      }
-@@ -50,21 +67,21 @@ function MetricsContent({ state }: { state: ServerCardState }) {
+@@ -49,22 +66,22 @@ function MetricsContent({ state }: { state: ServerCardState }) {
+                     label: 'CPU',
                      icon: Cpu,
                      metric: state.cpu,
-                     value: `${state.cpu.value.toFixed(2)} %`,
+-                    value: `${state.cpu.value.toFixed(2)} %`,
 -                    limit: state.cpu.limit === 0 ? 'Unlimited' : `${state.cpu.limit} %`,
++                    value: t(`${state.cpu.value.toFixed(2)} %`, `${state.cpu.value.toFixed(2).replace('.', ',')} %`),
 +                    limit: state.cpu.limit === 0 ? t('Unlimited', 'Unbegrenzt') : `${state.cpu.limit} %`,
                  },
                  {
@@ -24638,7 +24770,7 @@ index 852e1c6..e96f1fe 100644
              )}
              <Slot name='server.console.before' data={model.server} />
 diff --git a/resources/scripts/themes/classic/views/server/console/Graphs.tsx b/resources/scripts/themes/classic/views/server/console/Graphs.tsx
-index a7af8e6..5ed7971 100644
+index a7af8e6..c64f06e 100644
 --- a/resources/scripts/themes/classic/views/server/console/Graphs.tsx
 +++ b/resources/scripts/themes/classic/views/server/console/Graphs.tsx
 @@ -1,6 +1,7 @@
@@ -24649,7 +24781,7 @@ index a7af8e6..5ed7971 100644
  
  const CYAN = 'var(--chart-1)';
  const YELLOW = 'var(--chart-2)';
-@@ -12,11 +13,12 @@ const NETWORK_SERIES: ChartSeries[] = [
+@@ -12,21 +13,22 @@ const NETWORK_SERIES: ChartSeries[] = [
  ];
  
  export default function Graphs({ model, className }: ViewProps<'server.graphs'>) {
@@ -24663,8 +24795,11 @@ index a7af8e6..5ed7971 100644
                  <AreaChart
                      data={model.cpu.points}
                      series={VALUE_SERIES}
-@@ -26,7 +28,7 @@ export default function Graphs({ model, className }: ViewProps<'server.graphs'>)
-                     tickFormatter={(value) => `${value.toFixed(2)}%`}
+                     live={live}
+                     windowMs={windowMs}
+                     suggestedMax={model.cpu.limit}
+-                    tickFormatter={(value) => `${value.toFixed(2)}%`}
++                    tickFormatter={(value) => t(`${value.toFixed(2)}%`, `${value.toFixed(2).replace('.', ',')} %`)}
                  />
              </ChartCard>
 -            <ChartCard title='Memory'>
@@ -24755,7 +24890,7 @@ index 75edeae..08f1556 100644
                          ))}
                  </div>
 diff --git a/resources/scripts/themes/classic/views/server/console/Stats.tsx b/resources/scripts/themes/classic/views/server/console/Stats.tsx
-index f15472b..185d47d 100644
+index f15472b..289b930 100644
 --- a/resources/scripts/themes/classic/views/server/console/Stats.tsx
 +++ b/resources/scripts/themes/classic/views/server/console/Stats.tsx
 @@ -1,6 +1,7 @@
@@ -24815,7 +24950,7 @@ index f15472b..185d47d 100644
  }
  
  const limitText = (limit: string | null) => <>/ {limit || <>&infin;</>}</>;
-@@ -53,25 +65,26 @@ const bytesLimit = (limit: number) => (limit ? bytesToString(limit) : null);
+@@ -53,34 +65,37 @@ const bytesLimit = (limit: number) => (limit ? bytesToString(limit) : null);
  const tone = (metric: ServerStatMetric): UiTone => metric.alarm ?? 'neutral';
  
  export default function Stats({ model, className }: ViewProps<'server.stats'>) {
@@ -24842,11 +24977,16 @@ index f15472b..185d47d 100644
              <Stat
                  icon={Cpu}
 -                label='CPU Load'
+-                value={offline ? 'Offline' : `${cpu.value.toFixed(2)}%`}
+-                limit={offline ? undefined : limitText(cpu.limit ? `${cpu.limit}%` : null)}
 +                label={t('CPU Load', 'CPU-Auslastung')}
-                 value={offline ? 'Offline' : `${cpu.value.toFixed(2)}%`}
-                 limit={offline ? undefined : limitText(cpu.limit ? `${cpu.limit}%` : null)}
++                value={
++                    offline ? 'Offline' : t(`${cpu.value.toFixed(2)}%`, `${cpu.value.toFixed(2).replace('.', ',')} %`)
++                }
++                limit={offline ? undefined : limitText(cpu.limit ? t(`${cpu.limit}%`, `${cpu.limit} %`) : null)}
                  tone={tone(cpu)}
-@@ -80,7 +93,7 @@ export default function Stats({ model, className }: ViewProps<'server.stats'>) {
+                 unavailable={offline}
+                 className={tile}
              />
              <Stat
                  icon={MemoryStick}
@@ -24855,7 +24995,7 @@ index f15472b..185d47d 100644
                  value={offline ? 'Offline' : bytesToString(memory.value)}
                  limit={offline ? undefined : limitText(bytesLimit(memory.limit))}
                  tone={tone(memory)}
-@@ -89,7 +102,7 @@ export default function Stats({ model, className }: ViewProps<'server.stats'>) {
+@@ -89,7 +104,7 @@ export default function Stats({ model, className }: ViewProps<'server.stats'>) {
              />
              <Stat
                  icon={HardDrive}
@@ -24864,7 +25004,7 @@ index f15472b..185d47d 100644
                  value={bytesToString(disk.value)}
                  limit={limitText(bytesLimit(disk.limit))}
                  tone={tone(disk)}
-@@ -97,14 +110,14 @@ export default function Stats({ model, className }: ViewProps<'server.stats'>) {
+@@ -97,14 +112,14 @@ export default function Stats({ model, className }: ViewProps<'server.stats'>) {
              />
              <Stat
                  icon={CloudDownload}
