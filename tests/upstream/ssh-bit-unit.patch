@@ -1,0 +1,12 @@
+diff --git a/tests/Integration/Api/Client/SSHKeyControllerTest.php b/tests/Integration/Api/Client/SSHKeyControllerTest.php
+--- a/tests/Integration/Api/Client/SSHKeyControllerTest.php
++++ b/tests/Integration/Api/Client/SSHKeyControllerTest.php
+@@ -55,7 +55,7 @@ test('weak rsa key is rejected', function (): void {
+     $user = User::factory()->create();
+     $key = UserSSHKey::factory()->rsa(true)->make();
+-    $this->actingAs($user)->postJson('/api/client/account/ssh-keys', ['name' => 'Name', 'public_key' => $key->public_key])->assertUnprocessable()->assertJsonPath('errors.0.detail', 'RSA keys must be at least 2048 bytes in length.');
++    $this->actingAs($user)->postJson('/api/client/account/ssh-keys', ['name' => 'Name', 'public_key' => $key->public_key])->assertUnprocessable()->assertJsonPath('errors.0.detail', 'RSA keys must be at least 2048 bits in length.');
+     expect($user->sshKeys()->count())->toEqual(0);
+ });
+ test('invalid or private key is rejected', function (): void {
+     $user = User::factory()->create();

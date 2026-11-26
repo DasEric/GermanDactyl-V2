@@ -1,0 +1,92 @@
+GermanDactyl V2 – verification report
+Date: 2026-11-26 (Europe/Berlin). Target: Pterodactyl Panel v2.0.0-beta.3.
+
+PACKAGE
+patches/v2.0.0-beta.3.patch  sha256 63080a0422551ea10c0b01de78c75b64d6b0bfc89796aed87dc96279ddf2d388
+  442 files (141 app, 300 resources, 1 bootstrap), 40 new files.
+  Source: .work/panel-beta3, branch codex/translation-beta3, diff 819ade1 (unmodified
+  beta.3) .. ef2effb. The beta.2 translation (0169328) was carried over with a 3-way
+  merge; 8 conflicts were resolved by hand.
+Previous beta.2 report: evidence/verification-beta2-final.txt.
+
+TEST ENVIRONMENT (Docker, local only)
+gdv3-panel  ghcr.io/pterodactyl/panel:v2.0.0-beta.3 (official image, nginx + php-fpm +
+            queue worker, PHP 8.4.28). Added for the test: bash, git, nodejs 24.22.3,
+            npm, GNU coreutils/findutils/sed/grep/tar (to resemble a Debian/Ubuntu host).
+gdv3-db     mysql:8.0     gdv3-mail  axllent/mailpit (real SMTP sink)
+gdv3-dev    same panel image; patched copy /tmp/fx with Composer dev dependencies,
+            npm dependencies, upstream test support files (tests/Support, tests/Fixtures
+            from the beta.2 source, test-only) and tools/ from the beta.3 source.
+Test users: admin (en), user (en), deuser (de). A dummy extension asset
+public/assets/extensions/test-ext/keep.js was created before installing.
+Pristine reference: sha256 of all 2432 files in app, resources, bootstrap, public,
+routes, config, database (without bootstrap/cache) taken before the first install.
+
+1. INSTALLER – CHECK MODE
+bash install.sh -d /app -c
+-> version 2.0.0-beta.3 detected, checksum OK, "Patch passt zum Panel (442 Dateien,
+   davon 40 neu)", nothing changed. Exit 0.
+
+2. INSTALL (final patch)
+bash install.sh -d /app -y
+-> build in separate stage folder OK, backup created, maintenance mode on/off,
+   "2 Benutzer von Englisch auf Deutsch umgestellt", exit 0.
+Checks afterwards:
+- git apply --reverse --check of the patch: fully applied.
+- Second run: "bereits installiert … nichts verändert", exit 0.
+- /auth/login: <html lang="de">. .env stays a symlink (-> /app/var/.env), APP_LOCALE=de.
+- settings::app:locale = de; users admin/user switched to de, deuser unchanged.
+- storage/logs and bootstrap/cache keep owner nginx:nginx; extension asset kept.
+
+3. BROWSER CHECK (logged in as test admin)
+Login, dashboard, account, API keys, SSH keys, admin overview, activity, all three
+settings tabs (incl. new user avatars and logo upload), users list/new/detail (incl.
+new avatar card and password generator), locations, nodes/new, servers/new, database
+hosts/new, mounts/new, eggs, eggs/new, tags, extensions, themes, API keys.
+Result: no English UI text left. Only seeded egg descriptions are English (data, by
+design). Found and fixed during this check: dashboard heading "Servers".
+
+4. EMAILS – REAL SMTP THROUGH THE QUEUE WORKER (Mailpit)
+- Admin test mail      -> "Pterodactyl-Testnachricht", German body.
+- p:user:make          -> "Dein Konto wurde erstellt", German body; new user gets language de.
+- POST /auth/password  -> API answer German; mail "Passwort zurücksetzen", German body.
+- Mails sent before installation stayed English ("Account Created"), as expected.
+
+5. AUTOMATED TESTS ON THE FINAL PATCH (gdv3-dev)
+- PHP: phpunit --bootstrap tests/php/bootstrap.php tests/php  -> OK (134 tests, 12899 assertions)
+- Pint --test on all 181 patched PHP files + tests/php        -> PASS (199 files)
+  (The two upstream notification Blade views report the same style notes without the patch.)
+- npm run sdk:generate                                         -> OK
+- npm run lint (oxfmt --check + oxlint --type-aware)           -> 0 warnings, 0 errors
+- npx tsc --noEmit                                             -> exit 0
+- npm test (Vitest, upstream + 12 German spec files)           -> 188 files, 1494 tests passed
+- All 442 files of the final patch are byte-identical to the tested copy.
+Test changes for beta.3: FormRequestTranslationTest expects the new field
+misc.user_avatars_enabled; german-server.spec uses input events (beta.3 commits editor
+search values on input, not on change); PackageManifestTest checks the new
+patches/SHA256SUMS layout.
+
+6. FAILURE AND REFUSAL CASES
+- Version 2.0.0-beta.2 in config/app.php        -> refused, nothing changed, exit 1.
+- Version canary                                 -> refused.
+- Changed line inside a translated hunk          -> "Patch passt nicht …", exit 1.
+- Not run as root                                -> refused.
+- Simulated failure after the patch was applied (queue:restart fails):
+  automatic rollback, previous language restored, exit 1. Afterwards all 2432 files
+  identical to the pristine reference, no leftover files, maintenance mode off,
+  no installed marker, no stage folder left.
+- Piped run (cat install.sh | bash -s -- -c) uses the download path; with the GitHub
+  repository not yet published it reports the 404 clearly and changes nothing.
+
+7. UNINSTALL
+bash install.sh -d /app -u -y  -> exit 0.
+- All 2432 files identical to the pristine reference (same file count, no leftovers).
+- Extension asset kept, APP_LOCALE line removed again (it did not exist before),
+  settings::app:locale removed again, admin/user back to en, deuser stays de.
+- /auth/login: <html lang="en">.
+
+NOT COVERED
+- Live Wings node and real game servers (server pages are covered by the frontend tests).
+- Automatic Node.js installation via NodeSource on Debian/Ubuntu.
+- Download from GitHub (repository not published yet).
+- Mobile layouts and screen readers were not checked by hand.

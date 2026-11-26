@@ -1,3 +1,9 @@
-# IDEs
-.idea
-.vscode
+.work/
+node_modules/
+vendor/
+.env
+*.log
+test-results/
+dist/
+.phpunit.cache/
+evidence/
